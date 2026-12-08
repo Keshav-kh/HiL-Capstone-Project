@@ -3,7 +3,7 @@
 | File | Bytes | SHA-256 |
 |---|---:|---|
 | `.gitignore` | 74 | `fec64073fba875f07703012aacdc4ad1b47d02ee369559b49803dc3c426b3b1c` |
-| `README.md` | 3619 | `1c16a7848600848518f388734c3986043fe0ad88136e24bd3f9985b0e3db8f3d` |
+| `README.md` | 11498 | `ba118b9909f7aa290efc5355ea8980548994323a6ba7f571fc9bae2d63f36c81` |
 | `SECURITY.md` | 163 | `90e2f6911d75db7d2a8eb5f2db37e332f20f823dadb948e84c1a97f944074564` |
 | `archive/all_prior_pdfs/ANS2_RaspberryPi_Ethernet_Recreation_Guide.pdf` | 863403 | `e3abb3c7be4b6cd85381ada4ff93c03428cb1039da4c9c9c43dea1e2064cbc60` |
 | `archive/all_prior_pdfs/ANS_RaspberryPi_Final_Guide 1.pdf` | 428677 | `a950bb51052cc07139151ae980bb65627ab447db6d3721a4ee2a95094b487ba2` |
@@ -53,6 +53,9 @@
 | `docs/CURRENT_SYSTEM_STATUS_AND_PINOUT.docx` | 39487 | `4ae78c93fe7bfa7797a07f32354f3989820825c8d75d121a8ec4114530a7a0d5` |
 | `docs/CURRENT_SYSTEM_STATUS_AND_PINOUT.pdf` | 86254 | `9754cd6e7da5fe039974be9aca2e6b2c40f9c19db74cbf31596369b3f1f8abcd` |
 | `docs/assets/asherah_architecture.png` | 1840195 | `58aea79310f0005afd6bd73373e871a4a8c5631e16497081b1942a8f08dd4848` |
+| `docs/assets/breadboard_display_closeup.jpg` | 1959016 | `7232d768dc10ed49a06e24320383ce539ff0012e88864d3ad6989ebbbf13fa71` |
+| `docs/assets/raspberry_pi_prototype.jpg` | 1937232 | `95747d7a1848097d47b572f0d0187cc34780539d55fd8e19182cb35add8833e1` |
+| `docs/assets/universal_hil_architecture.png` | 1848266 | `17816ad654b274e4301b412f60c68f47ae72ad6c0881c05ddf8d7f40843d2796` |
 | `raspberry_pi/controllers/universal_safe_controller.py` | 4121 | `7d0c7f1af1941b29d7fab0dd4f9a287da99997054c9092f2195bbd6bcaa4b9f5` |
 | `raspberry_pi/requirements.txt` | 94 | `cefbf065803a8df9311892f2f38cc97173de9ae99f3b5b9fe656e48d4bdc13b2` |
 | `raspberry_pi/setup_pi.sh` | 399 | `b12f4281c8393d883fd7b6a693e5c2da1efe01d5f2b5323610a9e424712172bf` |
