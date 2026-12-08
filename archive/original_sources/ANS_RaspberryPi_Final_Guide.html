@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>ANS 2.0 to Raspberry Pi Integration Guide</title>
+  <style>
+    html {
+      color: #1a1a1a;
+      background-color: #fdfdfd;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 36em;
+      padding-left: 50px;
+      padding-right: 50px;
+      padding-top: 50px;
+      padding-bottom: 50px;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
+    }
+    @media (max-width: 600px) {
+      body {
+        font-size: 0.9em;
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+    }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+        font-size: 12pt;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
+    p {
+      margin: 1em 0;
+    }
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
+    }
+    img {
+      max-width: 100%;
+    }
+    svg {
+      height: auto;
+      max-width: 100%;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin-top: 1.4em;
+    }
+    h5, h6 {
+      font-size: 1em;
+      font-style: italic;
+    }
+    h6 {
+      font-weight: normal;
+    }
+    ol, ul {
+      padding-left: 1.7em;
+      margin-top: 1em;
+    }
+    li > ol, li > ul {
+      margin-top: 0;
+    }
+    blockquote {
+      margin: 1em 0 1em 1.7em;
+      padding-left: 1em;
+      border-left: 2px solid #e6e6e6;
+      color: #606060;
+    }
+    code {
+      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
+      font-size: 85%;
+      margin: 0;
+      hyphens: manual;
+    }
+    pre {
+      margin: 1em 0;
+      overflow: auto;
+    }
+    pre code {
+      padding: 0;
+      overflow: visible;
+      overflow-wrap: normal;
+    }
+    .sourceCode {
+     background-color: transparent;
+     overflow: visible;
+    }
+    hr {
+      border: none;
+      border-top: 1px solid #1a1a1a;
+      height: 1px;
+      margin: 1em 0;
+    }
+    table {
+      margin: 1em 0;
+      border-collapse: collapse;
+      width: 100%;
+      overflow-x: auto;
+      display: block;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    table caption {
+      margin-bottom: 0.75em;
+    }
+    tbody {
+      margin-top: 0.5em;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    th {
+      border-top: 1px solid #1a1a1a;
+      padding: 0.25em 0.5em 0.25em 0.5em;
+    }
+    td {
+      padding: 0.125em 0.5em 0.25em 0.5em;
+    }
+    header {
+      margin-bottom: 4em;
+      text-align: center;
+    }
+    #TOC li {
+      list-style: none;
+    }
+    #TOC ul {
+      padding-left: 1.3em;
+    }
+    #TOC > ul {
+      padding-left: 0;
+    }
+    #TOC a:not(:hover) {
+      text-decoration: none;
+    }
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">ANS 2.0 to Raspberry Pi Integration Guide</h1>
+</header>
+<div class="titlepage">
+<p><strong>ANS 2.0 to Raspberry Pi Integration Guide</strong></p>
+<p>Live OPC UA Telemetry over Tailscale</p>
+<p>Final implementation, recovery, code, demo, and troubleshooting
+document</p>
+<div class="tcolorbox">
+<p><strong>Implemented data path</strong></p>
+<p>ANS 2.0 simulation <span class="math inline">→</span> OPC UA <span
+class="math inline">→</span> Linux VM bridge <span
+class="math inline">→</span> Tailscale userspace network <span
+class="math inline">→</span> Raspberry Pi JSON receiver</p>
+</div>
+<p>Prepared September 24, 2026</p>
+<p>Based on the ANS v2.0 User Guide and the validated lab
+configuration.</p>
+</div>
+<h1 id="purpose-and-validated-result">Purpose and validated result</h1>
+<p>This guide documents how to deploy one ANS 2.0 station, read live
+process data from its OPC UA server, serialize selected values as
+newline-delimited JSON, transport the JSON through Tailscale, and parse
+it on a Raspberry Pi. It also includes complete replacement source code
+in case the VM is non-persistent and loses files after shutdown.</p>
+<p>The validated environment used the following addresses and
+identifiers:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;"><strong>Item</strong></th>
+<th style="text-align: left;">Validated value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>ANS root directory</strong></td>
+<td style="text-align: left;"><code>/ans20/ANS_RTW_V2.0</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>ANS station</strong></td>
+<td style="text-align: left;"><code>01</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>OPC UA endpoint</strong></td>
+<td
+style="text-align: left;"><code>opc.tcp://10.10.1.10:53530</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Raspberry Pi
+hostname</strong></td>
+<td style="text-align: left;"><code>opcua-pi</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Raspberry Pi Tailscale
+IPv4</strong></td>
+<td style="text-align: left;"><code>100.93.20.9</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Receiver TCP port</strong></td>
+<td style="text-align: left;"><code>5000</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>VM user</strong></td>
+<td style="text-align: left;"><code>kqk5924</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tailscale mode on VM</strong></td>
+<td style="text-align: left;">Userspace networking</td>
+</tr>
+</tbody>
+</table>
+<div class="warningbox">
+<p>The Linux VM does not have a kernel Tailscale tunnel. Normal Python
+connections to <code>100.93.20.9:5000</code> time out. The bridge must
+send through the Tailscale CLI command <code>tailscale nc</code>, which
+passes traffic through the userspace daemon.</p>
+</div>
+<h1 id="system-architecture">System architecture</h1>
+<pre><code>ANS plant and controls in Docker
+        |
+        | OPC UA, opc.tcp://10.10.1.10:53530
+        v
+Python bridge on Linux VM
+        |
+        | NDJSON through `tailscale nc`
+        v
+Tailscale userspace daemon on VM
+        |
+        | encrypted tailnet connection
+        v
+Raspberry Pi at 100.93.20.9:5000
+        |
+        v
+Python JSON receiver, logging, future LEDs/dashboard</code></pre>
+<p>The connection does not require the VM and Raspberry Pi to be on the
+same Wi-Fi network. Each device needs outbound Internet access and
+membership in the same Tailscale network.</p>
+<h1 id="opc-ua-nodes-used">OPC UA nodes used</h1>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">JSON field</th>
+<th style="text-align: left;">OPC UA Node ID</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>rod_position</code></td>
+<td style="text-align: left;"><code>ns=5;s=CR_Position</code></td>
+<td style="text-align: left;">Control rod position, raw scale</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>reactor_power</code></td>
+<td style="text-align: left;"><code>ns=5;s=RX_ReactorPower</code></td>
+<td style="text-align: left;">Reactor power</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>reactor_setpoint</code></td>
+<td
+style="text-align: left;"><code>ns=5;s=CTRL_RXPowerSetpoint</code></td>
+<td style="text-align: left;">Reactor power setpoint</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>reactor_pressure_pa</code></td>
+<td style="text-align: left;"><code>ns=5;s=RX_ReactorPress</code></td>
+<td style="text-align: left;">Reactor pressure, raw value interpreted as
+Pa</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fuel_temperature_k</code></td>
+<td style="text-align: left;"><code>ns=5;s=RX_FuelTemp</code></td>
+<td style="text-align: left;">Fuel temperature, raw value interpreted as
+K</td>
+</tr>
+<tr>
+<td
+style="text-align: left;"><code>mean_coolant_temperature_k</code></td>
+<td style="text-align: left;"><code>ns=5;s=RX_MeanCoolTemp</code></td>
+<td style="text-align: left;">Mean coolant temperature, raw value
+interpreted as K</td>
+</tr>
+</tbody>
+</table>
+<p>The bridge preserves raw values and also supplies convenient
+converted fields for pressure in MPa and temperatures in degrees
+Celsius. Confirm engineering units against ANS model metadata before
+using them for analysis, alarms, or control decisions.</p>
+<h1 id="clean-startup-procedure">Clean startup procedure</h1>
+<h2 id="deploy-ans-on-the-vm">Deploy ANS on the VM</h2>
+<p>Open a terminal inside the Linux VM and run:</p>
+<pre style="bash"><code>cd /ans20/ANS_RTW_V2.0
+sudo /ans20/ANS_RTW_V2.0/ans_deploy 1</code></pre>
+<p>Wait until the script finishes with:</p>
+<pre><code>| Done. |</code></pre>
+<p>Non-fatal warnings regarding missing example documents may appear.
+Open vSwitch, route, or iptables permission errors are not acceptable;
+they indicate that the script was run without the authorized
+<code>sudo</code> command.</p>
+<p>Verify the principal station containers:</p>
+<pre style="bash"><code>docker ps --format &quot;{{.Names}}&quot; | grep 01_</code></pre>
+<p>Confirm that at least <code>01_anspro</code>, <code>01_ansRX</code>,
+<code>01_anshmi</code>, and <code>01_ansRPS</code> are listed.</p>
+<h2 id="verify-opc-ua">Verify OPC UA</h2>
+<p>Check the OPC UA port:</p>
+<pre style="bash"><code>nc -vz -w 5 10.10.1.10 53530</code></pre>
+<p>Install the Python OPC UA package if required:</p>
+<pre style="bash"><code>python3 -m pip install --user opcua</code></pre>
+<p>Read reactor power directly:</p>
+<pre style="bash"><code>python3 -c &quot;from opcua import Client; c=Client(&#39;opc.tcp://10.10.1.10:53530&#39;); c.connect(); print(c.get_node(&#39;ns=5;s=RX_ReactorPower&#39;).get_value()); c.disconnect()&quot;</code></pre>
+<p>A numeric value near the current simulated power confirms that the
+simulator and OPC UA server are operating.</p>
+<h2 id="start-tailscale-on-the-raspberry-pi">Start Tailscale on the
+Raspberry Pi</h2>
+<p>On the Raspberry Pi:</p>
+<pre style="bash"><code>sudo systemctl enable --now tailscaled
+sudo tailscale up
+tailscale ip -4</code></pre>
+<p>The validated Pi address is <code>100.93.20.9</code>. If a different
+address is displayed, update <code>PI_IP</code> in the VM bridge.</p>
+<h2 id="install-or-recover-tailscale-on-the-vm">Install or recover
+Tailscale on the VM</h2>
+<p>The managed VM cannot install Tailscale system-wide. Download a
+static AMD64 package into the user profile:</p>
+<pre style="bash"><code>cd ~
+curl -fL https://pkgs.tailscale.com/stable/tailscale_latest_amd64.tgz -o tailscale.tgz
+tar -xzf tailscale.tgz
+find ~ -maxdepth 2 -type f -name tailscale</code></pre>
+<p>The final command should return a path similar to:</p>
+<pre><code>/home/kqk5924/tailscale_1.102.4_amd64/tailscale</code></pre>
+<p>Start the VM daemon in userspace mode. The following script will be
+created later, but the explicit commands are:</p>
+<pre style="bash"><code>cd /home/kqk5924/tailscale_1.102.4_amd64
+./tailscaled --tun=userspace-networking \
+  --state=/home/kqk5924/ts.state \
+  --socket=/home/kqk5924/ts.sock \
+  &gt;/home/kqk5924/ts.log 2&gt;&amp;1 &amp;
+./tailscale --socket=/home/kqk5924/ts.sock up
+./tailscale --socket=/home/kqk5924/ts.sock ping 100.93.20.9</code></pre>
+<p>A result such as <code>pong from opcua-pi via DERP(iad)</code> is
+sufficient. A DERP relay is acceptable for low-rate telemetry.</p>
+<h2 id="start-the-pi-receiver">Start the Pi receiver</h2>
+<p>On the Pi:</p>
+<pre style="bash"><code>python3 ~/ans_receiver.py</code></pre>
+<p>The expected message is:</p>
+<pre><code>Waiting for ANS JSON data on port 5000...</code></pre>
+<p>In another Pi terminal, verify the listening port:</p>
+<pre style="bash"><code>ss -lnt | grep 5000</code></pre>
+<h2 id="start-the-vm-bridge">Start the VM bridge</h2>
+<p>On the VM:</p>
+<pre style="bash"><code>python3 ~/ans_pi_bridge.py</code></pre>
+<p>The VM prints each transmitted JSON object. The Pi prints the parsed
+fields once per second.</p>
+<h1 id="complete-raspberry-pi-receiver-code">Complete Raspberry Pi
+receiver code</h1>
+<p>Create or restore the file:</p>
+<pre style="bash"><code>nano ~/ans_receiver.py</code></pre>
+<p>Paste the following code.</p>
+<pre style="python"><code>#!/usr/bin/env python3
+import json
+import socket
+from datetime import datetime, timezone
+
+HOST = &quot;0.0.0.0&quot;
+PORT = 5000
+
+
+def display(data, peer):
+    print(&quot;\n--- ANS Live Data ---&quot;)
+    print(&quot;Local receive time:&quot;, datetime.now(timezone.utc).isoformat())
+    print(&quot;Peer:&quot;, peer)
+    print(&quot;Source timestamp:&quot;, data.get(&quot;timestamp&quot;))
+    print(&quot;Station:&quot;, data.get(&quot;station&quot;))
+    print(&quot;Rod position (raw):&quot;, data.get(&quot;rod_position&quot;))
+    print(&quot;Reactor power:&quot;, data.get(&quot;reactor_power&quot;))
+    print(&quot;Reactor setpoint:&quot;, data.get(&quot;reactor_setpoint&quot;))
+    print(&quot;Reactor pressure (Pa):&quot;, data.get(&quot;reactor_pressure_pa&quot;))
+    print(&quot;Reactor pressure (MPa):&quot;, data.get(&quot;reactor_pressure_mpa&quot;))
+    print(&quot;Fuel temperature (K):&quot;, data.get(&quot;fuel_temperature_k&quot;))
+    print(&quot;Fuel temperature (C):&quot;, data.get(&quot;fuel_temperature_c&quot;))
+    print(&quot;Mean coolant temperature (K):&quot;,
+          data.get(&quot;mean_coolant_temperature_k&quot;))
+    print(&quot;Mean coolant temperature (C):&quot;,
+          data.get(&quot;mean_coolant_temperature_c&quot;))
+
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind((HOST, PORT))
+    server.listen(16)
+    print(f&quot;Waiting for ANS JSON data on port {PORT}...&quot;)
+
+    while True:
+        connection, address = server.accept()
+        peer = f&quot;{address[0]}:{address[1]}&quot;
+
+        with connection:
+            buffer = &quot;&quot;
+            while True:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+
+                buffer += chunk.decode(&quot;utf-8&quot;, errors=&quot;replace&quot;)
+
+                while &quot;\n&quot; in buffer:
+                    line, buffer = buffer.split(&quot;\n&quot;, 1)
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        payload = json.loads(line)
+                        display(payload, peer)
+                    except json.JSONDecodeError as error:
+                        print(&quot;Invalid JSON:&quot;, error)
+                        print(&quot;Raw line:&quot;, line)</code></pre>
+<p>Save with Ctrl+O, Enter and exit with Ctrl+X. Make it executable if
+desired:</p>
+<pre style="bash"><code>chmod +x ~/ans_receiver.py</code></pre>
+<h1 id="complete-vm-bridge-code">Complete VM bridge code</h1>
+<p>This version connects to OPC UA once and keeps one
+<code>tailscale nc</code> transport open. It reconnects either side
+after a failure. Create or restore:</p>
+<pre style="bash"><code>nano ~/ans_pi_bridge.py</code></pre>
+<p>Paste:</p>
+<pre style="python"><code>#!/usr/bin/env python3
+import glob
+import json
+import subprocess
+import time
+from datetime import datetime, timezone
+
+from opcua import Client
+
+OPCUA_ENDPOINT = &quot;opc.tcp://10.10.1.10:53530&quot;
+PI_IP = &quot;100.93.20.9&quot;
+PI_PORT = 5000
+INTERVAL_SECONDS = 1.0
+TAILSCALE_SOCKET = &quot;/home/kqk5924/ts.sock&quot;
+
+NODES = {
+    &quot;rod_position&quot;: &quot;ns=5;s=CR_Position&quot;,
+    &quot;reactor_power&quot;: &quot;ns=5;s=RX_ReactorPower&quot;,
+    &quot;reactor_setpoint&quot;: &quot;ns=5;s=CTRL_RXPowerSetpoint&quot;,
+    &quot;reactor_pressure_pa&quot;: &quot;ns=5;s=RX_ReactorPress&quot;,
+    &quot;fuel_temperature_k&quot;: &quot;ns=5;s=RX_FuelTemp&quot;,
+    &quot;mean_coolant_temperature_k&quot;: &quot;ns=5;s=RX_MeanCoolTemp&quot;,
+}
+
+
+def find_tailscale():
+    matches = sorted(glob.glob(&quot;/home/kqk5924/tailscale_*/tailscale&quot;))
+    if not matches:
+        raise FileNotFoundError(
+            &quot;Tailscale binary not found. Re-download the static package.&quot;
+        )
+    return matches[-1]
+
+
+def connect_opcua():
+    print(&quot;Connecting to ANS OPC UA...&quot;)
+    client = Client(OPCUA_ENDPOINT)
+    client.connect()
+    print(&quot;Connected to ANS OPC UA.&quot;)
+    return client
+
+
+def open_transport(tailscale_binary):
+    print(f&quot;Opening Tailscale transport to {PI_IP}:{PI_PORT}...&quot;)
+    process = subprocess.Popen(
+        [
+            tailscale_binary,
+            f&quot;--socket={TAILSCALE_SOCKET}&quot;,
+            &quot;nc&quot;,
+            PI_IP,
+            str(PI_PORT),
+        ],
+        stdin=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
+    time.sleep(0.4)
+    if process.poll() is not None:
+        raise RuntimeError(&quot;tailscale nc exited before transport opened&quot;)
+    return process
+
+
+def read_payload(client):
+    payload = {
+        &quot;timestamp&quot;: datetime.now(timezone.utc).isoformat(),
+        &quot;station&quot;: &quot;01&quot;,
+    }
+
+    for field, node_id in NODES.items():
+        payload[field] = float(client.get_node(node_id).get_value())
+
+    payload[&quot;reactor_pressure_mpa&quot;] = (
+        payload[&quot;reactor_pressure_pa&quot;] / 1_000_000.0
+    )
+    payload[&quot;fuel_temperature_c&quot;] = (
+        payload[&quot;fuel_temperature_k&quot;] - 273.15
+    )
+    payload[&quot;mean_coolant_temperature_c&quot;] = (
+        payload[&quot;mean_coolant_temperature_k&quot;] - 273.15
+    )
+    return payload
+
+
+def close_quietly(opcua_client, transport):
+    if transport is not None:
+        try:
+            if transport.stdin:
+                transport.stdin.close()
+            transport.terminate()
+            transport.wait(timeout=2)
+        except Exception:
+            try:
+                transport.kill()
+            except Exception:
+                pass
+
+    if opcua_client is not None:
+        try:
+            opcua_client.disconnect()
+        except Exception:
+            pass
+
+
+def main():
+    tailscale_binary = find_tailscale()
+    opcua_client = None
+    transport = None
+
+    try:
+        while True:
+            try:
+                if opcua_client is None:
+                    opcua_client = connect_opcua()
+
+                if transport is None or transport.poll() is not None:
+                    transport = open_transport(tailscale_binary)
+
+                payload = read_payload(opcua_client)
+                message = json.dumps(payload, separators=(&quot;,&quot;, &quot;:&quot;))
+                transport.stdin.write(message + &quot;\n&quot;)
+                transport.stdin.flush()
+                print(message)
+                time.sleep(INTERVAL_SECONDS)
+
+            except KeyboardInterrupt:
+                raise
+            except Exception as error:
+                print(&quot;Bridge error:&quot;, error)
+                close_quietly(opcua_client, transport)
+                opcua_client = None
+                transport = None
+                print(&quot;Retrying in 5 seconds...&quot;)
+                time.sleep(5)
+
+    except KeyboardInterrupt:
+        print(&quot;\nStopping bridge...&quot;)
+    finally:
+        close_quietly(opcua_client, transport)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()</code></pre>
+<p>Save, exit, and make it executable:</p>
+<pre style="bash"><code>chmod +x ~/ans_pi_bridge.py</code></pre>
+<h1 id="vm-tailscale-helper-scripts">VM Tailscale helper scripts</h1>
+<p>Because the VM may be non-persistent, these helpers reduce typing and
+preserve the exact options.</p>
+<h2 id="start-tailscale-helper">Start Tailscale helper</h2>
+<p>Create <code>~/start_tailscale.sh</code>:</p>
+<pre style="bash"><code>nano ~/start_tailscale.sh</code></pre>
+<p>Paste:</p>
+<pre style="bash"><code>#!/usr/bin/env bash
+set -euo pipefail
+
+HOME_DIR=&quot;/home/kqk5924&quot;
+TS_BIN=&quot;$(find &quot;$HOME_DIR&quot; -maxdepth 2 -type f -name tailscale | head -n 1)&quot;
+
+if [ -z &quot;$TS_BIN&quot; ]; then
+  echo &quot;Tailscale binary not found. Downloading...&quot;
+  cd &quot;$HOME_DIR&quot;
+  curl -fL https://pkgs.tailscale.com/stable/tailscale_latest_amd64.tgz \
+    -o tailscale.tgz
+  tar -xzf tailscale.tgz
+  TS_BIN=&quot;$(find &quot;$HOME_DIR&quot; -maxdepth 2 -type f -name tailscale | head -n 1)&quot;
+fi
+
+TS_DIR=&quot;$(dirname &quot;$TS_BIN&quot;)&quot;
+
+if [ ! -S &quot;$HOME_DIR/ts.sock&quot; ]; then
+  &quot;$TS_DIR/tailscaled&quot; \
+    --tun=userspace-networking \
+    --state=&quot;$HOME_DIR/ts.state&quot; \
+    --socket=&quot;$HOME_DIR/ts.sock&quot; \
+    &gt;&quot;$HOME_DIR/ts.log&quot; 2&gt;&amp;1 &amp;
+  sleep 2
+fi
+
+&quot;$TS_BIN&quot; --socket=&quot;$HOME_DIR/ts.sock&quot; up
+&quot;$TS_BIN&quot; --socket=&quot;$HOME_DIR/ts.sock&quot; ping -c 1 100.93.20.9</code></pre>
+<p>Then:</p>
+<pre style="bash"><code>chmod +x ~/start_tailscale.sh
+~/start_tailscale.sh</code></pre>
+<h2 id="one-command-vm-launch-helper">One-command VM launch helper</h2>
+<p>Create <code>~/start_ans_pi.sh</code>:</p>
+<pre style="bash"><code>nano ~/start_ans_pi.sh</code></pre>
+<p>Paste:</p>
+<pre style="bash"><code>#!/usr/bin/env bash
+set -euo pipefail
+
+cd /ans20/ANS_RTW_V2.0
+
+if ! docker ps --format &#39;{{.Names}}&#39; | grep -q &#39;^01_anspro$&#39;; then
+  echo &quot;ANS station 01 is not running. Deploying it now...&quot;
+  sudo /ans20/ANS_RTW_V2.0/ans_deploy 1
+fi
+
+python3 -c &quot;from opcua import Client; c=Client(&#39;opc.tcp://10.10.1.10:53530&#39;); c.connect(); print(&#39;Reactor power:&#39;, c.get_node(&#39;ns=5;s=RX_ReactorPower&#39;).get_value()); c.disconnect()&quot;
+
+/home/kqk5924/start_tailscale.sh
+
+exec python3 /home/kqk5924/ans_pi_bridge.py</code></pre>
+<p>Then:</p>
+<pre style="bash"><code>chmod +x ~/start_ans_pi.sh
+~/start_ans_pi.sh</code></pre>
+<p>The Pi receiver must already be running before starting the
+bridge.</p>
+<h1 id="optional-automatic-startup-on-the-pi">Optional automatic startup
+on the Pi</h1>
+<p>Create a systemd service so the receiver starts at boot:</p>
+<pre style="bash"><code>sudo nano /etc/systemd/system/ans-receiver.service</code></pre>
+<p>Paste:</p>
+<pre style="bash"><code>[Unit]
+Description=ANS JSON Receiver
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi
+ExecStart=/usr/bin/python3 /home/pi/ans_receiver.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+<p>Enable and inspect:</p>
+<pre style="bash"><code>sudo systemctl daemon-reload
+sudo systemctl enable --now ans-receiver.service
+sudo systemctl status ans-receiver.service
+journalctl -u ans-receiver.service -f</code></pre>
+<h1 id="management-demonstration-procedure">Management demonstration
+procedure</h1>
+<ol>
+<li><p>Show that the ANS plant process is running:</p>
+<pre style="bash"><code>docker ps --format &quot;{{.Names}}&quot; | grep -E &#39;01_anspro|01_ansRX|01_anshmi&#39;</code></pre></li>
+<li><p>Show a direct OPC UA read of
+<code>RX_ReactorPower</code>.</p></li>
+<li><p>Show Tailscale connectivity with
+<code>tailscale ping 100.93.20.9</code>.</p></li>
+<li><p>Show <code>ss -lnt | grep 5000</code> on the Pi.</p></li>
+<li><p>Start <code>ans_receiver.py</code> on the Pi and
+<code>ans_pi_bridge.py</code> on the VM.</p></li>
+<li><p>Point out the one-second JSON updates on both systems.</p></li>
+<li><p>In the ANS HMI, make a small authorized setpoint change, for
+example from 100 to 95, and observe the setpoint, reactor power, and rod
+position change at the Pi.</p></li>
+</ol>
+<div class="note">
+<p>Use only authorized, modest HMI changes during a demonstration. Avoid
+attack functions or extreme process changes unless the exercise owner
+explicitly authorizes them.</p>
+</div>
+<h1 id="troubleshooting-matrix">Troubleshooting matrix</h1>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Symptom</th>
+<th style="text-align: left;">Likely cause</th>
+<th style="text-align: left;">Corrective action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>ans_deploy</code>: OVS permission
+denied</td>
+<td style="text-align: left;">Script run without sudo</td>
+<td style="text-align: left;">Run the exact authorized command
+<code>sudo /ans20/ANS_RTW_V2.0/ans_deploy 1</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">No <code>01_anspro</code> container</td>
+<td style="text-align: left;">ANS not deployed or deployment failed</td>
+<td style="text-align: left;">Rerun deployment and inspect
+<code>ans_deploy_log.txt</code></td>
+</tr>
+<tr>
+<td
+style="text-align: left;"><code>ModuleNotFoundError: opcua</code></td>
+<td style="text-align: left;">Python module absent in current VM
+profile</td>
+<td style="text-align: left;">Run
+<code>python3 -m pip install –user opcua</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">OPC UA port fails</td>
+<td style="text-align: left;">ANS station network not established</td>
+<td style="text-align: left;">Verify containers and redeploy with
+sudo</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>tailscale</code> file missing</td>
+<td style="text-align: left;">VM home reset or extraction removed</td>
+<td style="text-align: left;">Re-download static AMD64 archive</td>
+</tr>
+<tr>
+<td style="text-align: left;">Cannot connect to local tailscaled</td>
+<td style="text-align: left;">Userspace daemon stopped or wrong
+socket</td>
+<td style="text-align: left;">Run <code>start_tailscale.sh</code>;
+verify <code>/home/kqk5924/ts.sock</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Tailscale ping works but Python socket
+times out</td>
+<td style="text-align: left;">Expected with userspace mode</td>
+<td style="text-align: left;">Use <code>tailscale nc</code>; do not use
+<code>socket.create_connection</code> to the Tailscale IP</td>
+</tr>
+<tr>
+<td style="text-align: left;">Pi port 5000 not listening</td>
+<td style="text-align: left;">Receiver not running</td>
+<td style="text-align: left;">Start receiver or enable systemd
+service</td>
+</tr>
+<tr>
+<td style="text-align: left;">Partial text or invalid JSON</td>
+<td style="text-align: left;">TCP records not delimited or receiver
+outdated</td>
+<td style="text-align: left;">Use the NDJSON bridge and buffered
+receiver in this document</td>
+</tr>
+<tr>
+<td style="text-align: left;">Bridge reconnect loop</td>
+<td style="text-align: left;">Pi receiver stopped, Tailscale down, or
+OPC UA unavailable</td>
+<td style="text-align: left;">Check each layer in order: OPC UA,
+Tailscale ping, Pi listener</td>
+</tr>
+</tbody>
+</table>
+<h1 id="layer-by-layer-health-checks">Layer-by-layer health checks</h1>
+<p>Run these checks in order.</p>
+<p><strong>ANS containers</strong></p>
+<pre style="bash"><code>docker ps --format &quot;{{.Names}}&quot; | grep 01_anspro</code></pre>
+<p><strong>OPC UA network</strong></p>
+<pre style="bash"><code>nc -vz -w 5 10.10.1.10 53530</code></pre>
+<p><strong>OPC UA value</strong></p>
+<pre style="bash"><code>python3 -c &quot;from opcua import Client; c=Client(&#39;opc.tcp://10.10.1.10:53530&#39;); c.connect(); print(c.get_node(&#39;ns=5;s=RX_ReactorPower&#39;).get_value()); c.disconnect()&quot;</code></pre>
+<p><strong>Tailscale daemon on VM</strong></p>
+<pre style="bash"><code>ps aux | grep &#39;[t]ailscaled&#39;
+ls -l /home/kqk5924/ts.sock</code></pre>
+<p><strong>Tailnet reachability</strong></p>
+<pre style="bash"><code>TS=$(find /home/kqk5924 -maxdepth 2 -type f -name tailscale | head -n 1)
+&quot;$TS&quot; --socket=/home/kqk5924/ts.sock ping -c 1 100.93.20.9</code></pre>
+<p><strong>Pi receiver</strong></p>
+<pre style="bash"><code>ss -lnt | grep 5000</code></pre>
+<h1 id="shutdown-and-restart">Shutdown and restart</h1>
+<p>Stop the bridge with Ctrl+C. Stop a manually launched receiver with
+Ctrl+C. If the Pi service is enabled, use:</p>
+<pre style="bash"><code>sudo systemctl stop ans-receiver.service</code></pre>
+<p>Do not assume that shutting down the VM gracefully stops or removes
+ANS containers. On the next session, first check <code>docker ps</code>
+before redeploying. The deployment script performs cleanup, but a
+redeployment is unnecessary if the working simulation is already
+running.</p>
+<h1 id="security-and-operating-notes">Security and operating notes</h1>
+<ul>
+<li><p>Tailscale authentication authorizes devices to the same private
+tailnet. Follow organizational policy before adding institutional
+systems.</p></li>
+<li><p>Port 5000 is bound to all Pi interfaces. For a production
+deployment, add host firewall rules or bind to the Pi Tailscale address
+only.</p></li>
+<li><p>The current TCP stream is not application-authenticated.
+Tailscale protects the network path, but the receiver accepts any
+reachable client. Add a shared token or mutual TLS if required.</p></li>
+<li><p>The receiver is a telemetry demonstration. Do not use it as a
+safety system or as the sole source for operational decisions.</p></li>
+<li><p>Keep the raw ANS values in each payload. Treat converted values
+as convenience fields until the model’s engineering-unit metadata is
+confirmed.</p></li>
+</ul>
+<h1 id="quick-reference-checklist">Quick reference checklist</h1>
+<ol>
+<li><p>Pi: <code>sudo tailscale up</code></p></li>
+<li><p>Pi: <code>python3 ~/ans_receiver.py</code>, or verify the systemd
+service</p></li>
+<li><p>VM: deploy ANS with authorized sudo command if
+<code>01_anspro</code> is absent</p></li>
+<li><p>VM: <code>python3 -m pip install –user opcua</code> if
+needed</p></li>
+<li><p>VM: <code>~/start_tailscale.sh</code></p></li>
+<li><p>VM: <code>python3 ~/ans_pi_bridge.py</code>, or
+<code>~/start_ans_pi.sh</code></p></li>
+<li><p>Confirm values update on the Pi once per second</p></li>
+</ol>
+<h1 id="source-basis">Source basis</h1>
+<p>This implementation was derived from the uploaded <em>ANS V2.0 - User
+Guide - Release 202502</em> and validated interactively against the
+deployed ANS environment. The guide describes the ANS deployment script,
+Docker-based station topology, process container, reactor controller,
+OPC UA telemetry collection through Machinebeat, and the
+<code>RX_ReactorPower</code> sensor used by historian and detection
+functions.</p>
+</body>
+</html>

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+reactor-env/
+*.log
+*.state
+*.sock
+.env
+secrets/

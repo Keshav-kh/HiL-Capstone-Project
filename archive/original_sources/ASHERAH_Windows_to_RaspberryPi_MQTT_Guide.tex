@@ -1,0 +1,629 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.78in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{fancyhdr}
+\usepackage{parskip}
+\definecolor{navy}{HTML}{17365D}
+\definecolor{blue}{HTML}{2F75B5}
+\definecolor{lightblue}{HTML}{EAF2F8}
+\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=blue,pdftitle={ASHERAH Windows VM to Raspberry Pi MQTT Integration Guide}}
+\pagestyle{fancy}\fancyhf{}\setlength{\headheight}{14pt}
+\lhead{ASHERAH to Raspberry Pi}\rhead{MQTT Integration Guide}\cfoot{Page \thepage}
+\begin{document}
+\begin{titlepage}
+\centering
+\vspace*{1.0in}
+{\Huge\bfseries\color{navy} ASHERAH Windows VM to Raspberry Pi Integration Guide\par}
+\vspace{0.25in}
+{\Large Live OPC UA Telemetry over MQTT/TLS\par}
+\vspace{0.7in}
+{\large Detailed setup, source code, restart, demo, and troubleshooting procedure\par}
+\vfill
+\begin{quote}
+\colorbox{lightblue}{\parbox{0.88\textwidth}{\textbf{Validated data path}\par
+ASHERAH runtime on Windows $\rightarrow$ local OPC UA server $\rightarrow$ Python bridge $\rightarrow$ MQTT over TLS $\rightarrow$ Raspberry Pi subscriber $\rightarrow$ formatted JSON output.}}
+\end{quote}
+\vfill
+{\large Prepared October 1, 2026\par}
+{\small Based on the uploaded ANS User Guide - Release 15 JUL 21 and the validated lab environment.\par}
+\end{titlepage}
+\tableofcontents
+\newpage
+
+\section{Purpose and final result}
+This guide documents how to start the ASHERAH Nuclear Power Plant Simulator in Windows runtime mode, verify its OPC UA server, discover available parameters, read selected live values with Python, and publish those values as JSON packets to a Raspberry Pi through MQTT over TLS.
+
+The Windows VM could not reach the Raspberry Pi or the existing Linux VM directly and the user did not have administrator permission to install Tailscale. The validated solution therefore uses only outbound TLS connections from both systems to an MQTT broker.
+
+\begin{verbatim}
+ASHERAH Windows VM
+  cancer.exe OPC UA server
+  ans_runtime_15jul21.exe simulator
+             |
+             | opc.tcp://127.0.0.1:53530
+             v
+  asherah_mqtt_bridge.py
+             |
+             | MQTT/TLS, TCP 8883
+             v
+  broker.hivemq.com (temporary public test broker)
+             |
+             | MQTT/TLS, TCP 8883
+             v
+  Raspberry Pi subscriber
+             |
+             v
+  formatted JSON in terminal; future LED logic
+\end{verbatim}
+
+\section{Validated environment}
+\begin{longtable}{>{\bfseries}p{0.31\textwidth}p{0.61\textwidth}}
+\toprule
+Item & Validated value \\
+\midrule
+ASHERAH installation root & \texttt{C:\textbackslash AsherahNPPS} \\
+OPC UA server executable & \texttt{C:\textbackslash AsherahNPPS\textbackslash I4\textbackslash Win64\textbackslash cancer.exe} \\
+OPC UA configuration & \texttt{C:\textbackslash AsherahNPPS\textbackslash I4\textbackslash Win64\textbackslash simulation.xml} \\
+Tag initializer & \texttt{C:\textbackslash AsherahNPPS\textbackslash I4\_init\textbackslash Win64\textbackslash i4BrSrv\_init.exe} \\
+Runtime executable & \texttt{C:\textbackslash AsherahNPPS\textbackslash ANS\_RT\textbackslash Win64\textbackslash ans\_runtime\_15jul21.exe} \\
+OPC UA endpoint & \texttt{opc.tcp://127.0.0.1:53530} \\
+MQTT broker & \texttt{broker.hivemq.com} \\
+MQTT TLS port & \texttt{8883} \\
+MQTT topic & \texttt{psu-kqk5924/asherah/opcua/telemetry} \\
+Pi subscriber file & \texttt{/home/pi/asherah\_mqtt\_led.py} \\
+Windows publisher file & \texttt{C:\textbackslash Users\textbackslash kqk5924\textbackslash asherah\_mqtt\_bridge.py} \\
+Update interval & 1 second \\
+\bottomrule
+\end{longtable}
+
+\section{Important operating and security notes}
+\begin{itemize}
+\item The current broker is a shared public test broker. Topics and payloads are not private. Send only simulated values and use this arrangement only for a short demonstration or proof of concept.
+\item For a persistent deployment, replace the shared broker with an authenticated private broker and unique credentials.
+\item Do not close the OPC UA server or simulator runtime while the publisher is active.
+\item The current receiver prints JSON only. GPIO and LED control can be added after telemetry is validated.
+\item The OPC UA endpoint uses no message security. It is bound to localhost in the validated setup, which limits exposure to the Windows VM itself.
+\item This integration is a demonstration and not a safety system. Do not use it as the sole source for operational decisions.
+\end{itemize}
+
+\section{Start ASHERAH in Windows runtime mode}
+The startup order is mandatory: OPC UA server, tag initialization, then runtime simulator.
+
+\subsection{Start the OPC UA server}
+Open a regular Windows PowerShell window and run:
+\begin{verbatim}
+Start-Process `
+  -FilePath "C:\AsherahNPPS\I4\Win64\cancer.exe" `
+  -ArgumentList "simulation.xml" `
+  -WorkingDirectory "C:\AsherahNPPS\I4\Win64"
+\end{verbatim}
+A separate console should remain open. Verify the process:
+\begin{verbatim}
+Get-Process cancer
+\end{verbatim}
+
+\subsection{Initialize the OPC UA tags}
+Run:
+\begin{verbatim}
+Start-Process `
+  -FilePath "C:\AsherahNPPS\I4_init\Win64\i4BrSrv_init.exe" `
+  -WorkingDirectory "C:\AsherahNPPS\I4_init\Win64" `
+  -Wait
+\end{verbatim}
+The OPC UA server console should show a short secure-channel and session sequence followed by a normal session close. The initializer loads values consistent with hot full power, approximately 100 percent power.
+
+\subsection{Start the ASHERAH runtime}
+Run:
+\begin{verbatim}
+Start-Process `
+  -FilePath "C:\AsherahNPPS\ANS_RT\Win64\ans_runtime_15jul21.exe" `
+  -WorkingDirectory "C:\AsherahNPPS\ANS_RT\Win64"
+\end{verbatim}
+Successful startup includes messages similar to:
+\begin{verbatim}
+[Read Block] Connection established with server
+[Read Block] Successfully loaded tags from files
+[Write Block] Connection established with server
+[Write Block] Successfully loaded tags from files
+** starting the model **
+\end{verbatim}
+
+\subsection{Verify the OPC UA port}
+In another PowerShell window:
+\begin{verbatim}
+Test-NetConnection 127.0.0.1 -Port 53530
+\end{verbatim}
+Confirm:
+\begin{verbatim}
+TcpTestSucceeded : True
+\end{verbatim}
+
+\section{Install Windows Python requirements}
+Python was available through the \texttt{py} launcher. Verify:
+\begin{verbatim}
+py --version
+\end{verbatim}
+Install the OPC UA and MQTT clients:
+\begin{verbatim}
+py -m pip install asyncua
+py -m pip install paho-mqtt
+\end{verbatim}
+Verify both imports:
+\begin{verbatim}
+py -c "from asyncua.sync import Client; print('asyncua ready')"
+py -c "import paho.mqtt.client; print('Paho MQTT ready')"
+\end{verbatim}
+
+\section{Discover ASHERAH OPC UA parameters}
+\subsection{Export tag names from simulation.xml}
+Run this PowerShell block:
+\begin{verbatim}
+[xml]$simulation = Get-Content `
+  "C:\AsherahNPPS\I4\Win64\simulation.xml"
+
+$simulation.SelectNodes("//ExpressionNode") |
+ForEach-Object { $_.name } |
+Where-Object { $_ } |
+Sort-Object -Unique |
+Tee-Object -FilePath `
+  "$env:USERPROFILE\Desktop\asherah_opcua_tags.txt"
+\end{verbatim}
+This displays the complete tag list and saves it to the desktop.
+
+\subsection{Browse the live server recursively}
+If a tag's Node ID is unknown, use this read-only script:
+\begin{verbatim}
+@'
+from asyncua.sync import Client
+
+client = Client("opc.tcp://127.0.0.1:53530")
+client.connect()
+
+def browse(node, depth=0):
+    if depth > 8:
+        return
+    try:
+        for child in node.get_children():
+            try:
+                name = child.read_browse_name().Name
+                print(child.nodeid, "|", name)
+                browse(child, depth + 1)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+try:
+    browse(client.nodes.objects)
+finally:
+    client.disconnect()
+'@ | py -
+\end{verbatim}
+
+\section{Validated ASHERAH parameters}
+The following tags were validated and match the multi-parameter packet previously used with ANS 2.0.
+
+\begin{longtable}{p{0.27\textwidth}p{0.38\textwidth}p{0.25\textwidth}}
+\toprule
+JSON field & OPC UA Node ID & Meaning \\
+\midrule
+\texttt{rod\_position} & \texttt{ns=5;s=CR\_Position} & Control rod position, raw scale \\
+\texttt{reactor\_power} & \texttt{ns=5;s=RX\_ReactorPower} & Reactor power, observed near 100 at full power \\
+\texttt{reactor\_setpoint} & \texttt{ns=5;s=CTRL\_RXPowerSetpoint} & Reactor power setpoint \\
+\texttt{reactor\_pressure\_pa} & \texttt{ns=5;s=RX\_ReactorPress} & Reactor pressure, raw value interpreted as Pa \\
+\texttt{fuel\_temperature\_k} & \texttt{ns=5;s=RX\_FuelTemp} & Fuel temperature, raw value interpreted as K \\
+\texttt{mean\_coolant\_temperature\_k} & \texttt{ns=5;s=RX\_MeanCoolTemp} & Mean coolant temperature, raw value interpreted as K \\
+\bottomrule
+\end{longtable}
+
+Example observed values:
+\begin{verbatim}
+rod_position: 833.0018682330949
+reactor_setpoint: 100.0
+reactor_pressure_pa: 15166064.371676482
+fuel_temperature_k: 948.2810638553713
+mean_coolant_temperature_k: 576.7499989817045
+\end{verbatim}
+Pressure and temperature conversions are included for convenience. Confirm the exact engineering units in the ASHERAH model metadata before using them for analysis or alarms.
+
+\section{Configure the Raspberry Pi MQTT subscriber}
+\subsection{Install the MQTT library}
+On the Pi:
+\begin{verbatim}
+sudo apt update
+sudo apt install -y python3-paho-mqtt
+python3 -c "import paho.mqtt.client; print('MQTT library is ready')"
+\end{verbatim}
+
+\subsection{Create the receiver}
+Create:
+\begin{verbatim}
+nano ~/asherah_mqtt_led.py
+\end{verbatim}
+Paste the following code. Despite the filename, this version intentionally contains no GPIO logic and only displays JSON.
+
+\begin{verbatim}
+#!/usr/bin/env python3
+
+import json
+import ssl
+import paho.mqtt.client as mqtt
+
+MQTT_BROKER = "broker.hivemq.com"
+MQTT_PORT = 8883
+MQTT_TOPIC = "psu-kqk5924/asherah/opcua/telemetry"
+
+
+def on_connect(client, userdata, flags, reason_code, properties):
+    if reason_code == 0:
+        print("Connected securely to MQTT broker")
+        print(f"Subscribing to: {MQTT_TOPIC}")
+        client.subscribe(MQTT_TOPIC, qos=1)
+    else:
+        print(f"MQTT connection failed: {reason_code}")
+
+
+def on_disconnect(client, userdata, disconnect_flags,
+                  reason_code, properties):
+    print(f"Disconnected from MQTT broker: {reason_code}")
+
+
+def on_message(client, userdata, message):
+    try:
+        raw_message = message.payload.decode("utf-8")
+        data = json.loads(raw_message)
+
+        print("\n========== ASHERAH JSON PACKET ==========")
+        print(json.dumps(data, indent=2, sort_keys=True))
+        print("=========================================")
+
+    except UnicodeDecodeError as error:
+        print("Message was not valid UTF-8:", error)
+
+    except json.JSONDecodeError as error:
+        print("Message was not valid JSON:", error)
+        print("Raw payload:", message.payload)
+
+
+client = mqtt.Client(
+    callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+    client_id="opcua-pi-asherah-json-receiver",
+    protocol=mqtt.MQTTv311,
+)
+
+client.tls_set(
+    cert_reqs=ssl.CERT_REQUIRED,
+    tls_version=ssl.PROTOCOL_TLS_CLIENT,
+)
+
+client.on_connect = on_connect
+client.on_disconnect = on_disconnect
+client.on_message = on_message
+client.reconnect_delay_set(min_delay=1, max_delay=30)
+
+print(f"Connecting to {MQTT_BROKER}:{MQTT_PORT}...")
+print("Press Ctrl+C to stop.")
+
+try:
+    client.connect(MQTT_BROKER, MQTT_PORT, keepalive=60)
+    client.loop_forever()
+except KeyboardInterrupt:
+    print("\nStopping ASHERAH MQTT receiver...")
+finally:
+    client.disconnect()
+\end{verbatim}
+
+Save with Ctrl+O, Enter, Ctrl+X. Check and start:
+\begin{verbatim}
+python3 -m py_compile ~/asherah_mqtt_led.py
+python3 ~/asherah_mqtt_led.py
+\end{verbatim}
+Expected startup:
+\begin{verbatim}
+Connected securely to MQTT broker
+Subscribing to: psu-kqk5924/asherah/opcua/telemetry
+\end{verbatim}
+
+\section{Configure the Windows ASHERAH MQTT publisher}
+Create the file:
+\begin{verbatim}
+notepad "$env:USERPROFILE\asherah_mqtt_bridge.py"
+\end{verbatim}
+Save it as \texttt{C:\textbackslash Users\textbackslash kqk5924\textbackslash asherah\_mqtt\_bridge.py} with file type \texttt{All files} and UTF-8 encoding.
+
+\subsection{Complete publisher code}
+\begin{verbatim}
+#!/usr/bin/env python3
+
+import json
+import ssl
+import time
+from datetime import datetime, timezone
+
+import paho.mqtt.client as mqtt
+from asyncua.sync import Client
+
+OPCUA_ENDPOINT = "opc.tcp://127.0.0.1:53530"
+
+NODES = {
+    "rod_position": "ns=5;s=CR_Position",
+    "reactor_power": "ns=5;s=RX_ReactorPower",
+    "reactor_setpoint": "ns=5;s=CTRL_RXPowerSetpoint",
+    "reactor_pressure_pa": "ns=5;s=RX_ReactorPress",
+    "fuel_temperature_k": "ns=5;s=RX_FuelTemp",
+    "mean_coolant_temperature_k": "ns=5;s=RX_MeanCoolTemp",
+}
+
+MQTT_BROKER = "broker.hivemq.com"
+MQTT_PORT = 8883
+MQTT_TOPIC = "psu-kqk5924/asherah/opcua/telemetry"
+SEND_INTERVAL_SECONDS = 1.0
+
+
+def on_connect(client, userdata, flags, reason_code, properties):
+    if reason_code == 0:
+        print("Connected securely to MQTT broker")
+    else:
+        print(f"MQTT connection failed: {reason_code}")
+
+
+def on_disconnect(client, userdata, disconnect_flags,
+                  reason_code, properties):
+    print(f"Disconnected from MQTT broker: {reason_code}")
+
+
+def connect_to_mqtt():
+    print(f"Connecting to MQTT broker {MQTT_BROKER}:{MQTT_PORT}...")
+
+    client = mqtt.Client(
+        callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+        client_id="asherah-windows-publisher",
+        protocol=mqtt.MQTTv311,
+    )
+
+    client.tls_set(
+        cert_reqs=ssl.CERT_REQUIRED,
+        tls_version=ssl.PROTOCOL_TLS_CLIENT,
+    )
+
+    client.on_connect = on_connect
+    client.on_disconnect = on_disconnect
+    client.reconnect_delay_set(min_delay=1, max_delay=30)
+    client.connect(MQTT_BROKER, MQTT_PORT, keepalive=60)
+    client.loop_start()
+    return client
+
+
+def connect_to_asherah():
+    print(f"Connecting to ASHERAH OPC UA at {OPCUA_ENDPOINT}...")
+    client = Client(OPCUA_ENDPOINT)
+    client.connect()
+    print("Connected to ASHERAH OPC UA")
+    return client
+
+
+def create_node_objects(opcua_client):
+    return {
+        field_name: opcua_client.get_node(node_id)
+        for field_name, node_id in NODES.items()
+    }
+
+
+def read_asherah_data(node_objects, sequence):
+    payload = {
+        "source": "ASHERAH",
+        "station": "Windows-VM",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "sequence": sequence,
+    }
+
+    for field_name, node in node_objects.items():
+        payload[field_name] = float(node.read_value())
+
+    payload["reactor_pressure_mpa"] = (
+        payload["reactor_pressure_pa"] / 1_000_000.0
+    )
+    payload["fuel_temperature_c"] = (
+        payload["fuel_temperature_k"] - 273.15
+    )
+    payload["mean_coolant_temperature_c"] = (
+        payload["mean_coolant_temperature_k"] - 273.15
+    )
+    return payload
+
+
+def publish_payload(mqtt_client, payload):
+    message = json.dumps(payload, separators=(",", ":"))
+    result = mqtt_client.publish(
+        MQTT_TOPIC, message, qos=1, retain=False
+    )
+    result.wait_for_publish(timeout=10)
+
+
+def close_connections(opcua_client, mqtt_client):
+    if opcua_client is not None:
+        try:
+            opcua_client.disconnect()
+        except Exception:
+            pass
+
+    if mqtt_client is not None:
+        try:
+            mqtt_client.disconnect()
+            mqtt_client.loop_stop()
+        except Exception:
+            pass
+
+
+def main():
+    mqtt_client = None
+    opcua_client = None
+
+    try:
+        mqtt_client = connect_to_mqtt()
+        opcua_client = connect_to_asherah()
+        node_objects = create_node_objects(opcua_client)
+
+        print("\nPublishing live ASHERAH JSON packets")
+        print(f"MQTT topic: {MQTT_TOPIC}")
+        print("Press Ctrl+C to stop.\n")
+
+        sequence = 0
+        while True:
+            sequence += 1
+            payload = read_asherah_data(node_objects, sequence)
+            publish_payload(mqtt_client, payload)
+
+            print(
+                f"Sent packet {sequence} | "
+                f"Power: {payload['reactor_power']:.2f}% | "
+                f"Setpoint: {payload['reactor_setpoint']:.2f}% | "
+                f"Rod: {payload['rod_position']:.2f}"
+            )
+            time.sleep(SEND_INTERVAL_SECONDS)
+
+    except KeyboardInterrupt:
+        print("\nStopping ASHERAH MQTT bridge...")
+    except Exception as error:
+        print(f"\nBridge error: {error}")
+    finally:
+        close_connections(opcua_client, mqtt_client)
+        print("Bridge stopped.")
+
+
+if __name__ == "__main__":
+    main()
+\end{verbatim}
+
+Check and run:
+\begin{verbatim}
+py -m py_compile "$env:USERPROFILE\asherah_mqtt_bridge.py"
+py "$env:USERPROFILE\asherah_mqtt_bridge.py"
+\end{verbatim}
+
+\section{Expected JSON packet}
+The Pi should receive one packet per second similar to:
+\begin{verbatim}
+{
+  "source": "ASHERAH",
+  "station": "Windows-VM",
+  "timestamp": "2026-10-01T15:20:00+00:00",
+  "sequence": 1,
+  "rod_position": 833.0019,
+  "reactor_power": 99.50,
+  "reactor_setpoint": 100.0,
+  "reactor_pressure_pa": 15166064.37,
+  "reactor_pressure_mpa": 15.1661,
+  "fuel_temperature_k": 948.2811,
+  "fuel_temperature_c": 675.1311,
+  "mean_coolant_temperature_k": 576.75,
+  "mean_coolant_temperature_c": 303.60
+}
+\end{verbatim}
+
+\section{Daily restart checklist}
+\subsection{On Windows}
+\begin{enumerate}
+\item Start \texttt{cancer.exe} with \texttt{simulation.xml} and the correct working directory.
+\item Run \texttt{i4BrSrv\_init.exe} and wait for completion.
+\item Start \texttt{ans\_runtime\_15jul21.exe}.
+\item Verify port 53530 with \texttt{Test-NetConnection}.
+\item Start the publisher with:
+\begin{verbatim}
+py "$env:USERPROFILE\asherah_mqtt_bridge.py"
+\end{verbatim}
+\end{enumerate}
+
+\subsection{On the Raspberry Pi}
+\begin{verbatim}
+python3 ~/asherah_mqtt_led.py
+\end{verbatim}
+Start the Pi subscriber before the Windows publisher when possible. MQTT will reconnect automatically after temporary network failures, but the public broker does not provide a persistent private session guarantee.
+
+\section{Optional one-click Windows startup script}
+Create \texttt{C:\textbackslash Users\textbackslash kqk5924\textbackslash start\_asherah\_mqtt.ps1}:
+\begin{verbatim}
+$root = "C:\AsherahNPPS"
+
+if (-not (Get-Process cancer -ErrorAction SilentlyContinue)) {
+    Start-Process `
+      -FilePath "$root\I4\Win64\cancer.exe" `
+      -ArgumentList "simulation.xml" `
+      -WorkingDirectory "$root\I4\Win64"
+    Start-Sleep -Seconds 2
+}
+
+Start-Process `
+  -FilePath "$root\I4_init\Win64\i4BrSrv_init.exe" `
+  -WorkingDirectory "$root\I4_init\Win64" `
+  -Wait
+
+Start-Sleep -Seconds 2
+
+if (-not (Get-Process ans_runtime_15jul21 `
+        -ErrorAction SilentlyContinue)) {
+    Start-Process `
+      -FilePath "$root\ANS_RT\Win64\ans_runtime_15jul21.exe" `
+      -WorkingDirectory "$root\ANS_RT\Win64"
+    Start-Sleep -Seconds 5
+}
+
+py "$env:USERPROFILE\asherah_mqtt_bridge.py"
+\end{verbatim}
+Run it from PowerShell:
+\begin{verbatim}
+powershell -ExecutionPolicy Bypass `
+  -File "$env:USERPROFILE\start_asherah_mqtt.ps1"
+\end{verbatim}
+Test the script carefully before relying on it in a demonstration.
+
+\section{Troubleshooting matrix}
+\begin{longtable}{p{0.28\textwidth}p{0.30\textwidth}p{0.34\textwidth}}
+\toprule
+Symptom & Likely cause & Corrective action \\
+\midrule
+Runtime reports it cannot connect to 127.0.0.1:53530 & OPC UA server was not started first & Start \texttt{cancer.exe simulation.xml} with the I4 Win64 working directory \\
+\texttt{cancer.exe} displays usage only & XML argument missing & Provide \texttt{simulation.xml} and correct working directory \\
+Runtime connects but values are invalid or empty & Tags were not initialized & Run \texttt{i4BrSrv\_init.exe}, then restart runtime if necessary \\
+\texttt{TcpTestSucceeded : False} for 53530 & Server stopped or wrong port & Check \texttt{Get-Process cancer} and server console \\
+\texttt{ModuleNotFoundError: asyncua} & Windows package missing & Run \texttt{py -m pip install asyncua} \\
+\texttt{ModuleNotFoundError: paho} & MQTT package missing & Run \texttt{py -m pip install paho-mqtt} on Windows or install \texttt{python3-paho-mqtt} on Pi \\
+Pi connects but receives no packets & Topic mismatch or publisher stopped & Ensure both files use the exact same topic and run the bridge \\
+MQTT port 8883 blocked & Network egress policy & Test \texttt{Test-NetConnection broker.hivemq.com -Port 8883}; use an approved private broker or allowed endpoint \\
+Unexpected packets appear & Public topic collision & Change to a long random topic; public broker traffic is not private \\
+Publisher exits after OPC UA read error & Runtime or server stopped & Restart server, initializer, runtime, then publisher \\
+Temperature or pressure units uncertain & Model metadata not confirmed & Preserve raw values and verify units before operational use \\
+\bottomrule
+\end{longtable}
+
+\section{Management demonstration sequence}
+\begin{enumerate}
+\item Show the \texttt{cancer.exe} and ASHERAH runtime windows.
+\item Show \texttt{Test-NetConnection 127.0.0.1 -Port 53530} returning true.
+\item Show the Pi subscriber connected securely to the MQTT broker.
+\item Start \texttt{asherah\_mqtt\_bridge.py} and show one published packet per second.
+\item Show the formatted JSON packets arriving on the Pi.
+\item If authorized, adjust the reactor power setpoint and show the changing setpoint, rod position, reactor power, pressure, and temperatures.
+\item Explain that the next phase adds GPIO behavior after validating telemetry.
+\end{enumerate}
+
+\section{Next phase: LED control}
+The receiver can later import \texttt{gpiozero.LED}, assign GPIO 17, and apply:
+\begin{verbatim}
+if reactor_power > 90.0:
+    led.on()
+else:
+    led.off()
+\end{verbatim}
+Add stale-data handling so the LED turns off if no new packet arrives within a chosen timeout. Complete the terminal-only MQTT validation before enabling GPIO.
+
+\section{Source basis}
+The simulator startup sequence, XML server configuration, tag initialization, runtime execution, localhost endpoint, and one-second OPC UA exchange behavior are based on the uploaded \emph{ANS User Guide - Release 15 JUL 21}. The network bridge, MQTT topic, JSON schema, and Python scripts were validated interactively in the current ASHERAH Windows VM and Raspberry Pi environment.
+
+\end{document}

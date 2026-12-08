@@ -1,0 +1,610 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,xcolor,hyperref,booktabs,longtable,array,fancyhdr,parskip}
+\definecolor{navy}{HTML}{17365D}
+\definecolor{blue}{HTML}{2F75B5}
+\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=blue,pdftitle={ARCADE to Raspberry Pi Integration Guide}}
+\pagestyle{fancy}\fancyhf{}\setlength{\headheight}{14pt}
+\lhead{ARCADE to Raspberry Pi}\rhead{Integration Guide}\cfoot{Page \thepage}
+\begin{document}
+\begin{titlepage}\centering
+\vspace*{1in}
+{\Huge\bfseries\color{navy} ARCADE to Raspberry Pi Integration Guide\par}
+\vspace{0.25in}{\Large Live Modbus Telemetry over Minimega and Tailscale\par}
+\vspace{0.7in}{\large Complete setup, code, restart, demonstration, and troubleshooting procedure\par}
+\vfill
+\fbox{\parbox{0.88\textwidth}{\textbf{Validated path:} ARCADE Environment 1 $\rightarrow$ OpenPLC Modbus registers $\rightarrow$ Minimega tunnels $\rightarrow$ Python JSON bridge $\rightarrow$ Tailscale userspace transport $\rightarrow$ Raspberry Pi receiver.}}
+\vfill
+{\large Prepared October 3, 2026\par}
+{\small Based on the uploaded ARCADE Environment and Setup presentation and the validated lab configuration.\par}
+\end{titlepage}
+\tableofcontents\newpage
+
+\section{Purpose and validated architecture}
+This guide documents how to start ARCADE Environment 1, inspect the isolated simulator through Minimega command-and-control, identify its active PLC telemetry mappings, create read-only Modbus tunnels, read live process values, and stream newline-delimited JSON packets to a Raspberry Pi through Tailscale.
+
+\begin{verbatim}
+ARCADE Environment 1
+  SIM:     30.0.1.5
+  SG PLC:  30.0.1.15:502
+  RCP PLC: 30.0.1.10:502
+             |
+             | Modbus function 03, read-only
+             v
+ARCADE host tunnels
+  127.0.0.1:15015 -> SG PLC
+  127.0.0.1:15010 -> RCP PLC
+             |
+             v
+arcade_pi_bridge.py
+             |
+             | tailscale nc, newline-delimited JSON
+             v
+Raspberry Pi 100.93.20.9:5000
+             |
+             v
+arcade_receiver.py
+\end{verbatim}
+
+\section{Validated environment}
+\begin{longtable}{>{\bfseries}p{0.33\textwidth}p{0.59\textwidth}}
+\toprule Item & Validated value \\ \midrule
+ARCADE host & \texttt{E5-V-NUCE-AR-05} \\
+ARCADE directory & \texttt{/nucecyber} \\
+Startup script & \texttt{/nucecyber/setup\_env\_1.sh} \\
+Reset script & \texttt{/nucecyber/reset\_simulator.sh} \\
+Shutdown script & \texttt{/nucecyber/shutdown.sh} \\
+Minimega executable & \texttt{/opt/minimega/bin/minimega} \\
+Minimega UI & \texttt{http://localhost:9001} \\
+SIM address & \texttt{30.0.1.5} \\
+SG PLC address & \texttt{30.0.1.15:502} \\
+RCP PLC address & \texttt{30.0.1.10:502} \\
+SG local tunnel & \texttt{127.0.0.1:15015} \\
+RCP local tunnel & \texttt{127.0.0.1:15010} \\
+Pi Tailscale address & \texttt{100.93.20.9} \\
+Pi TCP receiver & Port \texttt{5000} \\
+ARCADE Tailscale socket & \texttt{/home/kqk5924/arcade-ts.sock} \\
+Pi receiver file & \texttt{/home/pi/arcade\_receiver.py} \\
+Host bridge file & \texttt{/home/kqk5924/arcade\_pi\_bridge.py} \\
+\bottomrule
+\end{longtable}
+
+\section{Safety and operating boundaries}
+\begin{itemize}
+\item The collector uses only Modbus function code 03 holding-register reads. It does not write PLC registers or coils.
+\item Do not open the ATTACK VM or execute attack scripts for this telemetry workflow.
+\item The integration is a demonstration, not a safety system.
+\item Confirm engineering units from authoritative ARCADE documentation before using values for analysis or alarms.
+\item Minimega tunnels and the userspace Tailscale daemon must be recreated after a restart or full ARCADE redeployment.
+\end{itemize}
+
+\section{Start ARCADE Environment 1}
+On the ARCADE host:
+\begin{verbatim}
+cd /nucecyber
+./setup_env_1.sh
+\end{verbatim}
+
+Verify Minimega:
+\begin{verbatim}
+curl -I http://localhost:9001
+\end{verbatim}
+Expected:
+\begin{verbatim}
+HTTP/1.1 302 Found
+Location: /vms
+\end{verbatim}
+
+Open \texttt{http://localhost:9001} inside the ARCADE host browser. Confirm these VMs are \texttt{RUNNING}:
+\begin{verbatim}
+SIM  RCP_PLC  SG_PLC  SCADA  MGTR  router  ATTACK
+\end{verbatim}
+
+\section{Inspect SIM through Minimega}
+The SIM VNC console may request a local login. This workflow does not require console credentials. Use Minimega command-and-control.
+
+Create a command file:
+\begin{verbatim}
+printf '%s\n' \
+  'cc filter name=SIM' \
+  'cc exec hostname' \
+  'cc exec ip -brief address' \
+  'cc exec systemctl is-active sim.service' \
+  > /tmp/check_sim.mm
+\end{verbatim}
+
+Submit and inspect:
+\begin{verbatim}
+sudo /opt/minimega/bin/minimega -e 'read /tmp/check_sim.mm'
+sudo /opt/minimega/bin/minimega -e 'cc commands'
+sudo /opt/minimega/bin/minimega -e 'cc responses NUMBER'
+\end{verbatim}
+Replace \texttt{NUMBER} with the command ID shown by \texttt{cc commands}. Validated results were \texttt{ens1 UP 30.0.1.5/24} and \texttt{sim.service active}.
+
+The service and launch script were identified with:
+\begin{verbatim}
+cc exec systemctl cat sim.service
+cc exec cat /opt/DB/start_sim.sh
+cc exec ss -lntp
+\end{verbatim}
+
+Validated startup:
+\begin{verbatim}
+ExecStart=bash /opt/DB/start_sim.sh
+
+#!/bin/bash
+cd /opt/DB
+python3 /opt/DB/EndPoint.py > /opt/DB/EndPoint.log &
+/opt/DB/DB > /dev/null
+\end{verbatim}
+
+The Data Broker process listens on port 5555. \texttt{EndPoint.py} receives simulator broadcasts on UDP 8000, writes sensor values to the PLCs, and pushes PLC actuator values back to the broker. The Raspberry Pi integration reads process telemetry from the PLC holding registers instead of attaching to the actuator path.
+
+\section{Discover the active telemetry mapping}
+Read the SIM configuration:
+\begin{verbatim}
+printf '%s\n' \
+  'cc filter name=SIM' \
+  'cc exec cat /opt/DB/input.json' \
+  > /tmp/i.mm
+sudo /opt/minimega/bin/minimega -e 'read /tmp/i.mm'
+sudo /opt/minimega/bin/minimega -e 'cc commands'
+sudo /opt/minimega/bin/minimega -e 'cc responses NUMBER'
+\end{verbatim}
+
+Validated configuration excerpt:
+\begin{verbatim}
+"IP_PLC": "30.0.1.15,30.0.1.10"
+"SensorNames":
+  "SG1_Press,2052,SG2_Press,2054,
+   RX_ReactorPower,2056,RC1_PumpFlow,2052"
+"MemFormat": "32_float,32_float"
+"Endianess": "big,big,big,big"
+"Port": "502,502"
+\end{verbatim}
+
+\begin{longtable}{p{0.29\textwidth}p{0.22\textwidth}p{0.20\textwidth}p{0.19\textwidth}}
+\toprule Parameter & PLC & Register & Encoding \\ \midrule
+\texttt{SG1\_Press} & SG PLC & 2052--2053 & BE float32 \\
+\texttt{SG2\_Press} & SG PLC & 2054--2055 & BE float32 \\
+\texttt{RX\_ReactorPower} & SG PLC & 2056--2057 & BE float32 \\
+\texttt{RC1\_PumpFlow} & RCP PLC & 2052--2053 & BE float32 \\
+\bottomrule
+\end{longtable}
+
+Validated live values:
+\begin{verbatim}
+sg1_pressure: 6408232.0
+sg2_pressure: 6411781.5
+reactor_power: 99.99153900146484
+rc1_pump_flow: 8786.595703125
+\end{verbatim}
+
+\section{Create Minimega Modbus tunnels}
+Create the SG PLC tunnel:
+\begin{verbatim}
+printf '%s\n' \
+  'cc tunnel SIM 15015 30.0.1.15 502' \
+  > /tmp/sg.mm
+sudo /opt/minimega/bin/minimega -e 'read /tmp/sg.mm'
+\end{verbatim}
+
+Create the RCP PLC tunnel:
+\begin{verbatim}
+printf '%s\n' \
+  'cc tunnel SIM 15010 30.0.1.10 502' \
+  > /tmp/rcp.mm
+sudo /opt/minimega/bin/minimega -e 'read /tmp/rcp.mm'
+\end{verbatim}
+
+Verify:
+\begin{verbatim}
+sudo /opt/minimega/bin/minimega -e 'cc tunnel list SIM'
+\end{verbatim}
+Expected:
+\begin{verbatim}
+SIM  1  15015  30.0.1.15  502
+SIM  2  15010  30.0.1.10  502
+\end{verbatim}
+
+Test:
+\begin{verbatim}
+nc -vz -w 5 127.0.0.1 15015
+nc -vz -w 5 127.0.0.1 15010
+\end{verbatim}
+
+\section{Validate a read-only Modbus request}
+No third-party Modbus package is required. Python's built-in \texttt{socket} and \texttt{struct} modules are sufficient.
+
+\begin{verbatim}
+python3 - <<'PY'
+import socket
+import struct
+
+request = struct.pack(
+    ">HHHBBHH",
+    1, 0, 6, 1, 3, 2056, 2,
+)
+
+with socket.create_connection(
+    ("127.0.0.1", 15015), timeout=5
+) as connection:
+    connection.sendall(request)
+    response = connection.recv(1024)
+
+value = struct.unpack(">f", response[9:13])[0]
+print("Raw response:", response.hex())
+print("RX_ReactorPower:", value)
+PY
+\end{verbatim}
+
+Validated response:
+\begin{verbatim}
+Raw response: 00010000000701030442c7fa03
+RX_ReactorPower: 99.9883041381836
+\end{verbatim}
+
+\section{Install Tailscale on the ARCADE host}
+Download and extract the user-local static package:
+\begin{verbatim}
+cd ~
+curl -fL \
+  https://pkgs.tailscale.com/stable/tailscale_latest_amd64.tgz \
+  -o tailscale.tgz
+tar -xzf ~/tailscale.tgz
+find ~ -maxdepth 1 -type d -name 'tailscale_*'
+\end{verbatim}
+
+Start userspace networking:
+\begin{verbatim}
+/home/kqk5924/tailscale_1.102.4_amd64/tailscaled \
+  --tun=userspace-networking \
+  --state=/home/kqk5924/arcade-ts.state \
+  --socket=/home/kqk5924/arcade-ts.sock \
+  >/home/kqk5924/arcade-ts.log 2>&1 &
+\end{verbatim}
+
+Authenticate:
+\begin{verbatim}
+/home/kqk5924/tailscale_1.102.4_amd64/tailscale \
+  --socket=/home/kqk5924/arcade-ts.sock up
+\end{verbatim}
+
+Test the Pi:
+\begin{verbatim}
+/home/kqk5924/tailscale_1.102.4_amd64/tailscale \
+  --socket=/home/kqk5924/arcade-ts.sock \
+  ping 100.93.20.9
+\end{verbatim}
+A DERP-relayed response is acceptable for this low-rate JSON stream.
+
+\section{Raspberry Pi receiver code}
+Create \texttt{/home/pi/arcade\_receiver.py}:
+\begin{verbatim}
+#!/usr/bin/env python3
+import json
+import socket
+from datetime import datetime, timezone
+
+HOST = "0.0.0.0"
+PORT = 5000
+
+
+def display_packet(data, peer):
+    print("\n========== ARCADE JSON PACKET ==========")
+    print("Received:", datetime.now(timezone.utc).isoformat())
+    print("Peer:", peer)
+    print("Source:", data.get("source"))
+    print("Environment:", data.get("environment"))
+    print("Timestamp:", data.get("timestamp"))
+    print("Sequence:", data.get("sequence"))
+    print("SG1 pressure:", data.get("sg1_pressure"))
+    print("SG2 pressure:", data.get("sg2_pressure"))
+    print("Reactor power:", data.get("reactor_power"))
+    print("RC1 pump flow:", data.get("rc1_pump_flow"))
+    print("========================================")
+
+
+def process_message(message, peer):
+    try:
+        display_packet(json.loads(message), peer)
+    except json.JSONDecodeError as error:
+        print("Invalid JSON:", error)
+        print("Raw message:", message)
+
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind((HOST, PORT))
+    server.listen(16)
+    print(f"Waiting for ARCADE JSON data on TCP port {PORT}...")
+    print("Press Ctrl+C to stop.")
+
+    while True:
+        connection, address = server.accept()
+        peer = f"{address[0]}:{address[1]}"
+        print(f"Connection opened from {peer}")
+
+        with connection:
+            buffer = ""
+            while True:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+                buffer += chunk.decode("utf-8", errors="replace")
+                while "\n" in buffer:
+                    message, buffer = buffer.split("\n", 1)
+                    message = message.strip()
+                    if message:
+                        process_message(message, peer)
+
+            remaining = buffer.strip()
+            if remaining:
+                process_message(remaining, peer)
+
+        print(f"Connection closed from {peer}")
+\end{verbatim}
+
+Check and run:
+\begin{verbatim}
+python3 -m py_compile ~/arcade_receiver.py
+python3 ~/arcade_receiver.py
+\end{verbatim}
+
+\section{ARCADE host bridge code}
+Create \texttt{/home/kqk5924/arcade\_pi\_bridge.py}:
+\begin{verbatim}
+#!/usr/bin/env python3
+import glob
+import json
+import socket
+import struct
+import subprocess
+import time
+from datetime import datetime, timezone
+
+PI_TAILSCALE_IP = "100.93.20.9"
+PI_PORT = 5000
+TAILSCALE_SOCKET = "/home/kqk5924/arcade-ts.sock"
+SG_PLC_PORT = 15015
+RCP_PLC_PORT = 15010
+SEND_INTERVAL_SECONDS = 1.0
+
+
+def find_tailscale_binary():
+    matches = sorted(
+        glob.glob("/home/kqk5924/tailscale_*/tailscale")
+    )
+    if not matches:
+        raise FileNotFoundError("Tailscale executable not found")
+    return matches[-1]
+
+
+def read_modbus_float(port, register):
+    request = struct.pack(
+        ">HHHBBHH",
+        register & 0xFFFF,
+        0,
+        6,
+        1,
+        3,
+        register,
+        2,
+    )
+
+    with socket.create_connection(
+        ("127.0.0.1", port), timeout=5
+    ) as connection:
+        connection.sendall(request)
+        response = b""
+        while len(response) < 13:
+            chunk = connection.recv(1024)
+            if not chunk:
+                break
+            response += chunk
+
+    if len(response) < 9:
+        raise RuntimeError(
+            f"Incomplete Modbus response: {response.hex()}"
+        )
+    if response[7] == 0x83:
+        raise RuntimeError(
+            f"Modbus exception code: {response[8]}"
+        )
+    if response[7] != 3:
+        raise RuntimeError(
+            f"Unexpected function code: {response[7]}"
+        )
+
+    byte_count = response[8]
+    data = response[9:9 + byte_count]
+    if len(data) < 4:
+        raise RuntimeError("Not enough float32 data")
+    return float(struct.unpack(">f", data[:4])[0])
+
+
+def read_arcade_parameters():
+    return {
+        "sg1_pressure": read_modbus_float(15015, 2052),
+        "sg2_pressure": read_modbus_float(15015, 2054),
+        "reactor_power": read_modbus_float(15015, 2056),
+        "rc1_pump_flow": read_modbus_float(15010, 2052),
+    }
+
+
+def open_pi_connection(tailscale_binary):
+    print(f"Connecting to Pi {PI_TAILSCALE_IP}:{PI_PORT}...")
+    process = subprocess.Popen(
+        [
+            tailscale_binary,
+            f"--socket={TAILSCALE_SOCKET}",
+            "nc",
+            PI_TAILSCALE_IP,
+            str(PI_PORT),
+        ],
+        stdin=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
+    time.sleep(1)
+    if process.poll() is not None:
+        raise RuntimeError("Tailscale transport exited early")
+    print("Connected to Raspberry Pi")
+    return process
+
+
+def close_process(process):
+    if process is None:
+        return
+    try:
+        if process.stdin:
+            process.stdin.close()
+        process.terminate()
+        process.wait(timeout=2)
+    except Exception:
+        try:
+            process.kill()
+        except Exception:
+            pass
+
+
+def main():
+    tailscale_binary = find_tailscale_binary()
+    pi_connection = None
+    sequence = 0
+
+    print("Starting ARCADE-to-Pi bridge")
+    print("Modbus mode: read-only function 03")
+    print("Press Ctrl+C to stop.\n")
+
+    try:
+        while True:
+            try:
+                if pi_connection is None or pi_connection.poll() is not None:
+                    pi_connection = open_pi_connection(tailscale_binary)
+
+                values = read_arcade_parameters()
+                sequence += 1
+                payload = {
+                    "source": "ARCADE",
+                    "environment": "Environment-1",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "sequence": sequence,
+                    **values,
+                }
+                message = json.dumps(payload, separators=(",", ":"))
+                pi_connection.stdin.write(message + "\n")
+                pi_connection.stdin.flush()
+
+                print(
+                    f"Packet {sequence} | "
+                    f"Power: {values['reactor_power']:.2f}% | "
+                    f"SG1: {values['sg1_pressure']:.2f} | "
+                    f"SG2: {values['sg2_pressure']:.2f} | "
+                    f"RC1 flow: {values['rc1_pump_flow']:.2f}"
+                )
+                time.sleep(SEND_INTERVAL_SECONDS)
+
+            except KeyboardInterrupt:
+                raise
+            except Exception as error:
+                print("Bridge error:", error)
+                print("Reconnecting in 5 seconds...")
+                close_process(pi_connection)
+                pi_connection = None
+                time.sleep(5)
+
+    except KeyboardInterrupt:
+        print("\nStopping ARCADE bridge...")
+    finally:
+        close_process(pi_connection)
+        print("ARCADE bridge stopped")
+
+
+if __name__ == "__main__":
+    main()
+\end{verbatim}
+
+Check and run:
+\begin{verbatim}
+python3 -m py_compile ~/arcade_pi_bridge.py
+python3 ~/arcade_pi_bridge.py
+\end{verbatim}
+
+\section{Expected JSON packet}
+\begin{verbatim}
+{
+  "source": "ARCADE",
+  "environment": "Environment-1",
+  "timestamp": "2026-10-03T21:00:00+00:00",
+  "sequence": 1,
+  "sg1_pressure": 6408232.0,
+  "sg2_pressure": 6411781.5,
+  "reactor_power": 99.99153900146484,
+  "rc1_pump_flow": 8786.595703125
+}
+\end{verbatim}
+
+\section{Daily restart checklist}
+\begin{enumerate}
+\item Start ARCADE with \texttt{/nucecyber/setup\_env\_1.sh}.
+\item Confirm Minimega at \texttt{localhost:9001} and all seven VMs running.
+\item Recreate tunnels \texttt{15015} and \texttt{15010}.
+\item Start the Tailscale userspace daemon and run \texttt{tailscale up} if needed.
+\item Ping \texttt{100.93.20.9} through \texttt{arcade-ts.sock}.
+\item Start \texttt{python3 \textasciitilde/arcade\_receiver.py} on the Pi.
+\item Start \texttt{python3 \textasciitilde/arcade\_pi\_bridge.py} on the ARCADE host.
+\item Confirm one JSON packet per second on the Pi.
+\end{enumerate}
+
+\section{Controlled shutdown}
+Stop the bridge and receiver with Ctrl+C. Then run:
+\begin{verbatim}
+cd /nucecyber
+./shutdown.sh
+\end{verbatim}
+Do not assume closing a terminal performs a controlled ARCADE shutdown.
+
+\section{Troubleshooting matrix}
+\begin{longtable}{p{0.28\textwidth}p{0.30\textwidth}p{0.34\textwidth}}
+\toprule Symptom & Likely cause & Corrective action \\ \midrule
+Port 9001 refuses connections & ARCADE or Minimega is stopped & Run \texttt{setup\_env\_1.sh} \\
+SIM ping fails from host & No direct host route to management subnet & Use Minimega CC and TCP tunnels \\
+VNC requests login & Console login unnecessary & Use \texttt{cc exec} through Minimega \\
+\texttt{cc responses} fails & Missing numeric command ID & Run \texttt{cc commands} first \\
+Long command is truncated & Clipboard or terminal split it & Use a short \texttt{/tmp/*.mm} command file \\
+Port 15015 or 15010 fails & Tunnel missing after restart & Recreate corresponding tunnel \\
+Implausible float & Wrong register or word order & Verify \texttt{input.json}; use big-endian float32 \\
+Tailscale shows help & Socket argument was truncated & Use the complete \texttt{arcade-ts.sock} path \\
+Tailscale ping works but direct socket fails & Userspace networking limitation & Use \texttt{tailscale nc} \\
+Pi receives no JSON & Receiver stopped or port occupied & Check port 5000 and restart receiver \\
+Bridge retry loop & Tunnel, Tailscale, or Pi unavailable & Test in that order \\
+\bottomrule
+\end{longtable}
+
+\section{Management demonstration sequence}
+\begin{enumerate}
+\item Show the Minimega VM list with all ARCADE components running.
+\item Show \texttt{sim.service} as active.
+\item Show \texttt{input.json} and the four mapped process parameters.
+\item Show both Minimega tunnels.
+\item Run the read-only reactor-power query.
+\item Show Tailscale ping to \texttt{opcua-pi}.
+\item Start the receiver and bridge.
+\item Show the live JSON packets updating on the Raspberry Pi.
+\end{enumerate}
+
+\section{Future LED extension}
+After terminal telemetry is accepted, GPIO 17 can apply:
+\begin{verbatim}
+if reactor_power > 90.0:
+    led.on()
+else:
+    led.off()
+\end{verbatim}
+A robust version should turn the LED off when data becomes stale and validate source, sequence, and timestamp fields.
+
+\section{Source basis}
+The ARCADE topology, Environment 1 startup, Minimega interface, simulator, PLC, and SCADA workflow are based on the uploaded \emph{ARCADE Environment and Setup} presentation. The command-and-control inspection, Data Broker analysis, Modbus mappings, tunnels, Tailscale transport, Python bridge, and Raspberry Pi receiver were validated interactively in the ARCADE lab environment.
+\end{document}
