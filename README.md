@@ -1,61 +1,79 @@
-# HiL Telemetry Bridge: ANS 2.0, ASHERAH, ARCADE → Raspberry Pi
+# Hardware-in-the-Loop Telemetry Bridge
 
-GitHub-ready handoff for the Penn State HiL prototype. The repository contains validated code, hardware tests, VM bootstrap scripts, a physical Windows relay, Raspberry Pi controllers, and detailed PDF guides.
+**Penn State University capstone project · 2026 · Team 1**
 
-## Architecture
+This project connects simulator environments to a physical Raspberry Pi training kit. Simulator-specific publishers send telemetry to a Windows relay, which forwards it over a direct Ethernet connection to the Pi and its attached hardware.
+
+## Project team
+
+- Micah DeVore
+- Brayden Kushner
+- Logan Impink
+- Viraj Mishra
+- Keshav Khandelwal
+
+## System overview
 
 ```text
-Simulator VM / host
-  → simulator-specific reader/publisher
-  → MQTT/TLS or approved transport
-  → physical Windows universal relay
-  → direct Ethernet TCP/JSON
-  → Raspberry Pi hardware controller
+ANS 2.0 / ASHERAH / ARCADE
+            |
+  Simulator-specific publisher
+            |
+         MQTT/TLS
+            |
+  Windows universal relay
+            |
+  Direct Ethernet (TCP)
+            |
+ Raspberry Pi controller
+            |
+       GPIO / I2C kit
 ```
 
-- Windows USB-C Ethernet: `192.168.77.1/24`
-- Raspberry Pi `eth0`: `192.168.77.2/24`
-- Raspberry Pi TCP receiver: port `5000`
-- Temporary broker used in the proof of concept: `broker.hivemq.com:8883`
+The current Ethernet link uses `192.168.77.1/24` on Windows and `192.168.77.2/24` on the Raspberry Pi. The Pi controller listens on TCP port `5000`.
 
-## Start here
+## Current validation
 
-1. Read [`docs/CURRENT_SYSTEM_STATUS_AND_PINOUT.pdf`](docs/CURRENT_SYSTEM_STATUS_AND_PINOUT.pdf) and [`docs/00_REPOSITORY_STATUS.md`](docs/00_REPOSITORY_STATUS.md).
-2. Follow [`docs/01_ETHERNET_SETUP.md`](docs/01_ETHERNET_SETUP.md).
-3. Run Pi component tests in [`raspberry_pi/tests/`](raspberry_pi/tests/).
-4. Choose a simulator:
-   - [`simulators/ans2/`](simulators/ans2/)
-   - [`simulators/asherah/`](simulators/asherah/)
-   - [`simulators/arcade/`](simulators/arcade/)
-5. Start the Pi controller **before** the Windows relay.
-
-## Validated current board mapping
-
-| Device | Connection |
+| Component | Status |
 |---|---|
-| HT16K33 display | I2C `0x70` |
-| MCP23017 | I2C `0x20` |
-| Power LEDs | MCP B0-B3 = library pins `8,9,10,11` |
-| RGB 1 | MCP red/green/blue = `5,6,7` |
-| RGB 2 | MCP red/green/blue = `2,4,3` |
-| Fan 1 | BCM18, physical pin 12 |
-| Fan 2 | BCM5, physical pin 29 |
-| Passive buzzer | BCM25, physical pin 22 |
-| TB6612 stepper | BCM17,27,22,24 |
+| ANS 2.0 telemetry to the rebuilt board | Validated end to end |
+| Pi display, LEDs, fans, buzzer, and stepper | Validated individually |
+| ASHERAH integration | Not yet validated end to end; confirm the active VM endpoint and node IDs |
+| ARCADE integration | Migration template only; confirm PLC ports and register addresses before use |
 
-## Tested status
+The hardware mapping and latest system notes are in [`docs/00_REPOSITORY_STATUS.md`](docs/00_REPOSITORY_STATUS.md) and [`docs/CURRENT_SYSTEM_STATUS_AND_PINOUT.pdf`](docs/CURRENT_SYSTEM_STATUS_AND_PINOUT.pdf).
 
-- ANS 2.0 → MQTT → Windows relay → Ethernet → Pi: validated.
-- Pi display, power LEDs, both RGBs, both fans, passive buzzer, and stepper: individually validated on the current layout.
-- ASHERAH: NOT validated end-to-end on the current rebuilt board. Publisher and adapter are templates requiring endpoint, node-ID, and hardware validation.
-- ARCADE: current Ethernet migration template included; not yet validated end-to-end on the rebuilt board. Historical networking procedures are archived.
+## Getting started
 
-## Security and production note
+1. Review the [current system status](docs/00_REPOSITORY_STATUS.md).
+2. Configure the direct Ethernet connection using the [Ethernet setup guide](docs/01_ETHERNET_SETUP.md).
+3. Install dependencies for the machines and simulator you plan to use:
 
-The public MQTT broker is for proof-of-concept use only. Replace it with an authenticated/private broker for production. Do not commit credentials, private keys, hotspot passwords, or institutional tokens.
+   | Environment | Setup |
+   |---|---|
+   | Raspberry Pi | Run `bash raspberry_pi/setup_pi.sh` on the Pi |
+   | Windows relay | `python -m pip install -r windows/requirements.txt` |
+   | ANS 2.0 publisher | `python -m pip install -r simulators/ans2/requirements.txt` |
+   | ASHERAH publisher | `python -m pip install -r simulators/asherah/requirements.txt` |
+   | ARCADE publisher | `python -m pip install -r simulators/arcade/requirements.txt` |
 
-Visuals generated with Microsoft Copilot are in `docs/assets/` and identified in the guides.
+4. Start the Pi controller before the Windows relay. Follow the [required startup order](docs/02_START_ORDER.md).
+5. Use the README or scripts in the selected simulator's folder for simulator-specific configuration.
 
-## Documentation policy
+Hardware component checks are in [`raspberry_pi/tests/`](raspberry_pi/tests/) and require the corresponding Raspberry Pi hardware.
 
-Only `docs/` describes the current Ethernet architecture. All superseded networking methods, old pin maps, and prior PDF revisions are in `archive/` and are not current instructions.
+## Repository guide
+
+| Path | Contents |
+|---|---|
+| [`docs/`](docs/) | Current Ethernet setup, system status, and operating notes |
+| [`raspberry_pi/`](raspberry_pi/) | Pi controller, setup script, and hardware checks |
+| [`simulators/`](simulators/) | ANS 2.0, ASHERAH, and ARCADE publishers |
+| [`windows/`](windows/) | Windows telemetry relay and packet test scripts |
+| [`archive/`](archive/) | Historical project files and superseded guides; not current operating instructions |
+
+## Security and project limits
+
+The public MQTT broker used in the proof of concept is for testing only. Use an authenticated, private broker for any deployment beyond the capstone environment. Never commit credentials, private keys, passwords, or institutional tokens.
+
+This is an academic prototype. Verify the wiring, simulator endpoints, and PLC addresses in the current documentation before operating the hardware. ASHERAH and ARCADE have not been validated end to end on the rebuilt board.

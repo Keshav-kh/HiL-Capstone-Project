@@ -3,7 +3,7 @@
 | File | Bytes | SHA-256 |
 |---|---:|---|
 | `.gitignore` | 74 | `fec64073fba875f07703012aacdc4ad1b47d02ee369559b49803dc3c426b3b1c` |
-| `README.md` | 2741 | `989852222ef4bd35bcf348c2417eea6ae5e55f0c1df07048ac1f784abdb599b8` |
+| `README.md` | 3619 | `1c16a7848600848518f388734c3986043fe0ad88136e24bd3f9985b0e3db8f3d` |
 | `SECURITY.md` | 163 | `90e2f6911d75db7d2a8eb5f2db37e332f20f823dadb948e84c1a97f944074564` |
 | `archive/all_prior_pdfs/ANS2_RaspberryPi_Ethernet_Recreation_Guide.pdf` | 863403 | `e3abb3c7be4b6cd85381ada4ff93c03428cb1039da4c9c9c43dea1e2064cbc60` |
 | `archive/all_prior_pdfs/ANS_RaspberryPi_Final_Guide 1.pdf` | 428677 | `a950bb51052cc07139151ae980bb65627ab447db6d3721a4ee2a95094b487ba2` |
