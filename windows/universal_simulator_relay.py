@@ -40,8 +40,10 @@ def on_connect(c,u,f,rc,props):
 def on_message(c,u,m):
     global count
     try:
-        p=json.loads(m.payload.decode()); source=detect(p,m.topic)
-        if source=='UNKNOWN' or not isinstance(p,dict):return
+        p=json.loads(m.payload.decode())
+        if not isinstance(p,dict):return
+        source=detect(p,m.topic)
+        if source=='UNKNOWN':return
         p=dict(p); p['source']=source; p['relay']={'name':'Windows-Universal-Ethernet-Relay','forwarded_at':datetime.now(timezone.utc).isoformat(),'mqtt_topic':m.topic,'destination':f'{PI_HOST}:{PI_PORT}'}
         pi.send(p); count+=1; print(f'Forwarded {count} | {source} | power={p.get("reactor_power")}')
     except Exception as e:print('Relay error:',e)
